@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>墨水屏 · 作业备忘录</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:system-ui,-apple-system,"Microsoft YaHei",sans-serif;background:#f4f4f5;padding-bottom:84px;color:#222}
+header{background:#c62828;color:#fff;padding:11px 0}
+header .hwrap{max-width:760px;margin:0 auto;padding:0 12px;display:flex;align-items:center;justify-content:space-between}
+header h1{font-size:18px;font-weight:700;display:inline}
+header .dev{font-size:12px;opacity:.9}
+main{max-width:760px;margin:0 auto;padding:12px}
+.crumb{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+.crumb a{font-size:14px;color:#c62828;text-decoration:none;padding:6px 10px;background:#fff;border-radius:8px;box-shadow:0 1px 2px rgba(0,0,0,.06)}
+.crumb a.on{background:#c62828;color:#fff}
+.card{background:#fff;border-radius:10px;padding:12px;margin-bottom:10px;box-shadow:0 1px 3px rgba(0,0,0,.07)}
+.card h2{font-size:15px;margin-bottom:8px;color:#333}
+input[type=text],textarea,input[type=number],select{width:100%;border:1px solid #ddd;border-radius:7px;padding:9px;font-size:16px;font-family:inherit;background:#fff}
+textarea{height:86px;resize:vertical}
+.row{display:flex;gap:8px;align-items:center}
+.row input[type=text]{flex:1}
+.del{border:0;background:#f2f2f2;color:#c62828;width:40px;height:40px;border-radius:7px;font-size:17px;flex:none}
+.add{width:100%;border:1px dashed #bbb;background:#fff;border-radius:8px;padding:11px;font-size:15px;color:#666}
+table{width:100%;border-collapse:collapse;background:#fff;border-radius:8px;overflow:hidden}
+td,th{border:1px solid #e6e6e6;padding:1px;text-align:center}
+th{background:#c62828;color:#fff;font-size:13px;padding:6px 0}
+td input{border:0;text-align:center;padding:8px 2px;font-size:15px}
+td:first-child{background:#fafafa;font-weight:700;width:32px;color:#666}
+.seg{display:flex;gap:6px;margin:8px 0}
+.seg button{flex:1;border:1px solid #ddd;background:#fff;border-radius:8px;padding:9px;font-size:15px;color:#444}
+.seg button.on{background:#c62828;border-color:#c62828;color:#fff;font-weight:700}
+footer{position:fixed;bottom:0;left:0;right:0;background:#fff;padding:10px 12px;display:flex;gap:10px;box-shadow:0 -2px 6px rgba(0,0,0,.08);max-width:760px;margin:0 auto}
+footer button{flex:2.2;border:0;background:#c62828;color:#fff;border-radius:9px;padding:13px;font-size:16px;font-weight:700}
+footer button.plain{flex:1;background:#eee;color:#333;font-weight:400}
+#toast{position:fixed;top:16%;left:50%;transform:translateX(-50%);background:rgba(0,0,0,.78);color:#fff;padding:10px 20px;border-radius:9px;display:none;font-size:15px;z-index:99}
+.pv{width:100%;max-width:400px;display:block;margin:0 auto;border:1px solid #e0e0e0;border-radius:6px;background:#fff}
+.thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(90px,1fr));gap:8px;margin-top:8px}
+.thumbs .t{position:relative;border-radius:8px;overflow:hidden;background:#eee;aspect-ratio:4/3}
+.thumbs img{width:100%;height:100%;object-fit:cover;display:block}
+.thumbs .x{position:absolute;top:3px;right:3px;background:rgba(0,0,0,.55);color:#fff;border:0;border-radius:50%;width:22px;height:22px;font-size:13px}
+.hint{font-size:12px;color:#999;margin-top:6px;line-height:1.6}
+.pvhead{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+.pvhead h2{margin:0}
+.pvhead button{border:1px solid #c62828;background:#fff;color:#c62828;border-radius:7px;padding:6px 12px;font-size:13px}
+.devlist div{display:flex;justify-content:space-between;padding:9px 0;border-bottom:1px solid #f0f0f0;font-size:15px}
+.devlist button{border:0;background:#c62828;color:#fff;border-radius:7px;padding:6px 12px;font-size:13px}
+</style></head><body>
+<header><div class="hwrap"><h1 id="title">作业</h1><span class="dev" id="devInfo"></span></div></header>
+<main>
+<div class="crumb">
+  <a href="#" data-p="hw" class="on">作业</a>
+  <a href="#" data-p="tt">课程表</a>
+  <a href="#" data-p="album">相册</a>
+  <a href="#" data-p="set">设置</a>
+</div>
+
+<!-- 作业 -->
+<section id="p-hw">
+  <div class="card">
+    <h2>正文字号（日期/天气固定）</h2>
+    <div class="seg" id="fsSeg"></div>
+  </div>
+  <div id="hwList"></div>
+  <button class="add" onclick="addSubj()">+ 添加科目</button>
+  <div class="card" style="margin-top:10px">
+    <div class="pvhead"><h2>效果预览</h2><button onclick="refreshPreview('hw')">刷新预览</button></div>
+    <img class="pv" id="pvHw">
+  </div>
+</section>
+
+<!-- 课程表 -->
+<section id="p-tt" style="display:none">
+  <div class="card">
+    <table id="ttTable"><tr><th>节</th><th>一</th><th>二</th><th>三</th><th>四</th><th>五</th></tr></table>
+    <div class="hint">当天那一列会自动变黄底红字</div>
+  </div>
+  <div class="card"><div class="pvhead"><h2>效果预览</h2><button onclick="refreshPreview('tt')">刷新预览</button></div><img class="pv" id="pvTt"></div>
+</section>
+
+<!-- 相册 -->
+<section id="p-album" style="display:none">
+  <div class="card">
+    <h2>显示风格</h2>
+    <div class="seg" id="styleSeg">
+      <button data-s="color">彩色（四色抖动）</button>
+      <button data-s="mono">黑白（照片更清晰）</button>
+    </div>
+    <label style="font-size:13px;color:#666">自动切换间隔（分钟，1~120，设备上也能改）</label>
+    <input type="number" id="amin" min="1" max="120" style="margin-top:6px">
+  </div>
+  <div class="card">
+    <h2>添加图片</h2>
+    <input type="file" id="files" accept="image/*" multiple style="font-size:14px">
+    <div class="hint">图片会等比裁切铺满屏幕；四色屏建议用对比强、构图简单的图</div>
+    <div class="thumbs" id="thumbs"></div>
+  </div>
+  <div class="card"><div class="pvhead"><h2>效果预览</h2><button onclick="refreshPreview('album')">刷新预览</button></div><img class="pv" id="pvAl"></div>
+</section>
+
+<!-- 设置 -->
+<section id="p-set" style="display:none">
+  <div class="card">
+    <h2>天气城市</h2>
+    <input type="text" id="city" placeholder="留空 = 按公网 IP 自动定位">
+  </div>
+  <div class="card">
+    <h2>相册自动切换间隔（分钟，1~120）</h2>
+    <input type="number" id="aminSet" min="1" max="120">
+    <div class="hint">推送时自动同步到终端；相册页里也有同样的设置</div>
+  </div>
+  <div class="card">
+    <h2>终端设备</h2>
+    <div class="devlist" id="devList"><div style="color:#999">点「发现设备」搜索局域网终端</div></div>
+    <button class="add" style="margin-top:8px" onclick="discover()">发现设备</button>
+    <div class="hint">推送 = 让终端来电脑取图并刷屏（约 30 秒）</div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <button onclick="save(1)">保存并刷新屏幕</button>
+  <button class="plain" onclick="save(0)">仅保存</button>
+</footer>
+<div id="toast"></div>
+
+<script>
+let D={}, page='hw', fsUser=null;
+const $=id=>document.getElementById(id);
+function toast(m){let t=$('toast');t.textContent=m;t.style.display='block';clearTimeout(t._h);t._h=setTimeout(()=>t.style.display='none',2200)}
+function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')}
+
+function go(p){
+  page=p;
+  document.querySelectorAll('.crumb a').forEach(a=>a.classList.toggle('on',a.dataset.p===p));
+  document.querySelectorAll('main section').forEach(s=>s.style.display=('p-'+p===s.id)?'block':'none');
+  $('title').textContent={hw:'作业',tt:'课程表',album:'相册',set:'设置'}[p];
+  if(p==='hw')loadPreview('hw');
+  if(p==='tt')loadPreview('tt');
+  if(p==='album'){ if(!$('pvAl').src)loadPreview('album'); }
+  if(p==='set')discover();
+}
+document.querySelectorAll('.crumb a').forEach(a=>a.onclick=e=>{e.preventDefault();go(a.dataset.p)});
+
+async function load(){
+  const r=await fetch('/api/data'); D=await r.json();
+  $('city').value=D.city||'';
+  $('amin').value=D.amin||10;
+  $('aminSet').value=D.amin||10;
+  fsUser=D.fs||16;
+  renderFs(); renderHw(); renderTt(); renderAlbumStyle(); loadThumbs();
+  $('devInfo').textContent = D.albumCount!=null ? ('图片 '+D.albumCount+' 张') : '';
+  go('hw');
+}
+function renderFs(){
+  const opts=[12,14,16,18,20];
+  $('fsSeg').innerHTML=opts.map(s=>`<button data-f="${s}" class="${s==fsUser?'on':''}" onclick="setFs(${s})">${s}px</button>`).join('');
+}
+function setFs(s){ fsUser=s; renderFs(); loadPreview('hw'); }
+
+function renderHw(){
+  let el=$('hwList'); el.innerHTML='';
+  (D.hw||[]).forEach((it,i)=>{
+    let d=document.createElement('div'); d.className='card';
+    d.innerHTML=`<div class="row"><input type="text" value="${esc(it.s)}" placeholder="科目" oninput="D.hw[${i}].s=this.value"><button class="del" onclick="delSubj(${i})">✕</button></div>
+    <textarea placeholder="作业内容，回车换行" oninput="D.hw[${i}].t=this.value">${esc(it.t)}</textarea>`;
+    el.appendChild(d);
+  });
+}
+function addSubj(){D.hw=D.hw||[];if(D.hw.length>=8)return toast('最多 8 个科目');D.hw.push({s:'',t:''});renderHw()}
+function delSubj(i){D.hw.splice(i,1);renderHw()}
+
+function renderTt(){
+  let t=$('ttTable');
+  t.querySelectorAll('tr:not(:first-child)').forEach(r=>r.remove());
+  (D.tt||[]).forEach((row,r)=>{
+    let tr=document.createElement('tr');
+    let td=document.createElement('td'); td.textContent=r+1; tr.appendChild(td);
+    row.forEach((v,c)=>{let td2=document.createElement('td');td2.innerHTML=`<input value="${esc(v)}" oninput="D.tt[${r}][${c}]=this.value">`;tr.appendChild(td2)});
+    t.appendChild(tr);
+  });
+}
+
+function renderAlbumStyle(){
+  document.querySelectorAll('#styleSeg button').forEach(b=>b.classList.toggle('on',b.dataset.s===(D.albumStyle||'color')));
+}
+document.querySelectorAll('#styleSeg button').forEach(b=>b.onclick=()=>{D.albumStyle=b.dataset.s;renderAlbumStyle();loadPreview('album')});
+
+async function loadThumbs(){
+  const r=await fetch('/api/album'); const j=await r.json();
+  $('thumbs').innerHTML=(j.files||[]).map(n=>`<div class="t"><img src="/thumb?name=${encodeURIComponent(n)}&t=${Date.now()}"><button class="x" onclick="delImg('${encodeURIComponent(n)}')">✕</button></div>`).join('') || '<div class="hint">还没有图片</div>';
+}
+async function delImg(n){ await fetch('/api/album/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:decodeURIComponent(n)})}); loadThumbs(); }
+$('files').onchange=async e=>{
+  const fd=new FormData(); [...e.target.files].forEach(f=>fd.append('files',f,f.name));
+  toast('上传中…');
+  await fetch('/api/album/upload',{method:'POST',body:fd});
+  e.target.value=''; toast('已上传'); loadThumbs(); loadPreview('album');
+};
+
+function saveData(){
+  D.city=$('city').value; D.amin=parseInt($('amin').value)||parseInt($('aminSet').value)||10; D.fs=fsUser;
+  return fetch('/api/data',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(D)});
+}
+$('amin').oninput=()=>{ $('aminSet').value=$('amin').value };
+$('aminSet').oninput=()=>{ $('amin').value=$('aminSet').value };
+function loadPreview(kind){
+  const fs=fsUser||16, t=Date.now();
+  const base=`/preview.png?page=${kind}&fs=${fs}&t=${t}`;
+  if(kind==='hw')$('pvHw').src=base;
+  if(kind==='tt')$('pvTt').src=base;
+  if(kind==='album')$('pvAl').src=`/preview.png?page=album&style=${D.albumStyle||'color'}&t=${t}`;
+}
+async function refreshPreview(kind){
+  toast('生成预览…');
+  await saveData();                       // 先把当前编辑内容存到电脑，预览才是最新
+  loadPreview(kind);
+}
+async function save(refresh){
+  await saveData();
+  if(refresh){
+    toast('已保存，正在让终端取图…');
+    const pgMap={hw:0,tt:1,album:2};          // 推送时让终端跳到当前编辑页
+    const d=await (await fetch('/api/discover')).json();
+    const ips=Object.keys(d.devices||{});
+    if(!ips.length){ toast('已保存；未发现终端，请到「设置」手动推送'); }
+    else { for(const ip of ips){
+      const body = pgMap[page]==null ? {ip} : {ip, page: pgMap[page]};
+      await fetch('/api/push',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    } toast('已推送到 '+ips.length+' 台终端，约 30 秒上屏'); }
+  } else toast('已保存');
+  if(page==='hw')loadPreview('hw'); if(page==='tt')loadPreview('tt'); if(page==='album')loadPreview('album');
+}
+async function discover(){
+  $('devList').innerHTML='<div style="color:#999">搜索中…</div>';
+  try{
+    const d=await (await fetch('/api/discover')).json();
+    const ips=Object.keys(d.devices||{});
+    if(!ips.length){ $('devList').innerHTML='<div style="color:#999">没有发现终端（确认终端已联网且与电脑同一 WiFi）</div>'; return; }
+    $('devList').innerHTML=ips.map(ip=>`<div><span>${ip} ${esc((d.devices||{})[ip]||'')}</span><button onclick="pushTo('${ip}')">推送</button></div>`).join('');
+  }catch(e){ $('devList').innerHTML='<div style="color:#c62828">发现失败</div>'; }
+}
+async function pushTo(ip){
+  toast('推送中…');
+  await fetch('/api/push',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ip})});
+  toast('已通知 '+ip+' 取图，约 30 秒上屏');
+}
+load();
+</script></body></html>
