@@ -165,14 +165,14 @@ static void syncAlbumCache(int cnt) {
   Serial.println("[CACHE] 相册缓存已全部同步");
 }
 
-static void displayFromPC() {
+static bool displayFromPC() {
   char body[128];
   snprintf(body, sizeof(body), "{\"page\":%d,\"amin\":%d}", g_set.page, g_set.amin);
   int albIdx = -1, albCnt = -1;
   if (!fetchBitmap(body, &albIdx, &albCnt)) {
     Serial.println("[MAIN] 取图失败，尝试离线缓存");
     showOfflinePage();
-    return;
+    return false;
   }
   // 在线取图成功：顺带更新本地缓存（三页都缓存，供离线显示）
   if (g_set.page == 2 && albIdx >= 0 && albCnt > 0) {
@@ -188,7 +188,13 @@ static void displayFromPC() {
   epd::sleep();
   Serial.println("[MAIN] 已刷屏");
   if (g_set.page == 2 && albCnt > 0) syncAlbumCache(albCnt);
+  return true;
 }
+
+// 启动后网络偶发短暂不通（路由器 ARP/漫游抖动，约 1 分钟内自愈），
+// 第一次取图失败时按 10s/30s/50s 延迟重试，避免重启后一直停在缓存画面
+static uint32_t s_retryAtMs = 0;
+static int s_bootRetries = 0;
 
 // ---------------- WiFi ----------------
 static bool connectSTA() {
@@ -271,6 +277,47 @@ static void handleDiscovery() {
   Serial.printf("[UDP] replied %s\n", reply);
 }
 
+// ---------------- 网络自愈看门狗 ----------------
+// 场景：WiFi 显示已连接、广播还能收发，但 ARP/TCP 单播全部失效
+// （路由器/无线状态卡死，运行数天后偶发）。表现为推送永远到不了设备。
+// 策略：定期探测网关 TCP；网关不通才动手（服务器停机不影响，仍走离线缓存）
+static bool gwProbe() {
+  IPAddress gw = WiFi.gatewayIP();
+  if (gw == IPAddress(0, 0, 0, 0)) return false;
+  WiFiClient c;
+  c.setTimeout(2000);
+  bool ok = c.connect(gw, 80);
+  c.stop();
+  return ok;
+}
+
+static uint32_t lastNetProbeMs = 0;
+static int s_gwFails = 0;
+
+static void netWatchdog() {
+  if (provisionMode || WiFi.status() != WL_CONNECTED) return;
+  if (millis() - lastNetProbeMs < 300000UL) return;   // 每 5 分钟探测一次
+  lastNetProbeMs = millis();
+  if (gwProbe()) {
+    if (s_gwFails) Serial.println("[NET] 网关恢复");
+    s_gwFails = 0;
+    return;
+  }
+  s_gwFails++;
+  Serial.printf("[NET] 网关探测失败 x%d, heap=%u\n", s_gwFails, ESP.getFreeHeap());
+  if (s_gwFails == 2) {              // 连续两次失败 → 重连 WiFi 刷新无线状态
+    Serial.println("[NET] 重连 WiFi 自愈");
+    WiFi.disconnect(true, true);
+    delay(500);
+    connectSTA();
+    WiFi.setSleep(false);
+  } else if (s_gwFails >= 4) {       // 重连后仍不通 → 重启设备（最坏约 15 分钟内恢复）
+    Serial.println("[NET] 重连无效，重启设备自愈");
+    delay(100);
+    ESP.restart();
+  }
+}
+
 // ---------------- setup / loop ----------------
 void setup() {
   Serial.begin(115200);
@@ -309,7 +356,10 @@ void setup() {
     webui::setup(g_server);
     epd::setBusyHook(serveDuringBusy);
     g_udp.begin(8266);
-    displayFromPC();
+    if (!displayFromPC()) {
+      s_bootRetries = 3;
+      s_retryAtMs = millis() + 10000;
+    }
     lastAutoMs = millis();
   } else {
     startProvision();
@@ -330,6 +380,7 @@ void loop() {
   } else {
     handleDiscovery();
   }
+  netWatchdog();
 
   // BOOT 键：作业 → 课表 → 相册 → 作业
   bool btn = digitalRead(PIN_BTN_PAGE);
@@ -346,6 +397,14 @@ void loop() {
     imagePullRequested = false;
     displayFromPC();
     lastAutoMs = millis();
+  }
+
+  // 启动取图失败后的延迟重试
+  if (s_bootRetries > 0 && (int32_t)(millis() - s_retryAtMs) >= 0) {
+    s_bootRetries--;
+    s_retryAtMs = millis() + 20000;
+    Serial.printf("[MAIN] 启动重试取图 x%d\n", 3 - s_bootRetries);
+    if (displayFromPC()) s_bootRetries = 0;
   }
 
   // 自动轮换：仅相册页按 amin 分钟轮播；

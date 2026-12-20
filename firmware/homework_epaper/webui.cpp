@@ -41,8 +41,8 @@ label{display:block;font-size:13px;color:#666;margin:10px 0 4px}
 </style></head><body>
 <header>墨水屏终端</header>
 <div class="card">
-  <div class="kv">设备 IP：<b id="ip"></b></div>
-  <div class="kv">服务端IP：<b id="pc"></b></div>
+  <div class="kv">设备 IP：<b id="ip" style="color:#1565c0"></b></div>
+  <div class="kv">服务端IP：<b id="pc" style="color:#c62828"></b></div>
   <a class="btn" id="editLink" href="#">编辑内容</a>
   <div class="hint">作业、课程表、相册图片都在电脑端编辑，保存后点推送即可上屏。</div>
 </div>
@@ -87,15 +87,20 @@ let S={};
 const $=id=>document.getElementById(id);
 function toast(m){let t=$('toast');t.textContent=m;t.style.display='block';clearTimeout(t._h);t._h=setTimeout(()=>t.style.display='none',2200)}
 function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')}
+// 输入框内容只在首次载入时回填；之后每 8 秒只刷新纯展示字段，
+// 避免轮询把正在输入或已输入未保存的内容冲掉
+let filled=false;
 async function load(){
   S=await (await fetch('/api/state')).json();
   $('ip').textContent=S.ip||'';
   $('pc').textContent=S.pc||'未配置';
-  $('amin').value=S.amin||10;
-  $('ssid').value='';
-  $('sip').value=S.sip||'';
-  $('gw').value=S.gw||'';
-  $('sn').value=S.sn||'';
+  if(!filled){
+    filled=true;
+    $('amin').value=S.amin||10;
+    $('sip').value=S.sip||'';
+    $('gw').value=S.gw||'';
+    $('sn').value=S.sn||'';
+  }
   if(S.pc)$('editLink').href='http://'+S.pc+':8765/';
   document.querySelectorAll('#pageSeg button').forEach(b=>b.classList.toggle('on',+b.dataset.p===S.page));
 }
@@ -136,8 +141,7 @@ async function saveWifi(){
 }
 async function pull(){ await fetch('/api/pull',{method:'POST'}); toast('已通知取图，约 30 秒上屏'); }
 async function reboot(){ await fetch('/api/reboot',{method:'POST'}); toast('重启中…'); }
-load(); setInterval(load,8000);
-</script></body></html>)html";
+load(); setInterval(load,8000);</script></body></html>)html";
 
 // ============ 配网页 ============
 static const char SETUP_HTML[] PROGMEM = R"html(<!DOCTYPE html>
