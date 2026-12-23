@@ -117,7 +117,7 @@ class App(tk.Tk):
         self.status.set("正在搜索局域网终端…")
 
         def work():
-            found = R.discover(2.0)
+            found = R.discover()
             def done():
                 if not found:
                     self.status.set("没发现终端（确认终端已联网、与电脑同一 WiFi）")

@@ -44,9 +44,12 @@ static uint32_t lastAutoMs = 0;
 static uint32_t lastWatchdogMs = 0;
 static bool btnPrev = HIGH;
 
-// 刷屏约 25 秒期间继续响应网页请求
+static void handleDiscovery();   // 定义在后；刷屏/取图期间也要应答 UDP 发现
+
+// 刷屏约 25 秒期间继续响应网页请求和 UDP 发现
 static void serveDuringBusy() {
   g_server.handleClient();
+  handleDiscovery();
   delay(2);
 }
 
@@ -160,6 +163,7 @@ static void syncAlbumCache(int cnt) {
     albSave(i, (const uint8_t *)g_canvas.buf, sizeof(g_canvas.buf), c > 0 ? c : cnt);
     Serial.printf("[CACHE] 已缓存 #%d/%d\n", i + 1, c > 0 ? c : cnt);
     g_server.handleClient();   // 补拉期间保持设备网页可用
+    handleDiscovery();         // 补拉可达数分钟，期间仍要应答 UDP 发现
     delay(20);
   }
   Serial.println("[CACHE] 相册缓存已全部同步");
@@ -311,6 +315,10 @@ static void netWatchdog() {
     delay(500);
     connectSTA();
     WiFi.setSleep(false);
+    if (WiFi.status() == WL_CONNECTED) {
+      g_udp.begin(8266);   // 重连后重建 UDP 绑定，否则广播发现会从此失联
+      Serial.printf("[NET] UDP rebind, ip=%s\n", g_ipStr.c_str());
+    }
   } else if (s_gwFails >= 4) {       // 重连后仍不通 → 重启设备（最坏约 15 分钟内恢复）
     Serial.println("[NET] 重连无效，重启设备自愈");
     delay(100);

@@ -830,22 +830,43 @@ def local_ip_towards(ip):
         s.close()
 
 
-def discover(timeout=2.0):
-    """UDP 广播发现局域网内的终端"""
+def discover(timeout=4.0):
+    """UDP 广播发现局域网内的终端
+
+    终端刷屏/取图期间仍会应答（busy hook），但单次广播仍可能撞上极短窗口；
+    因此循环广播（约每秒一轮）并延长监听，同时补发子网定向广播，
+    覆盖 Windows 多网卡时 255.255.255.255 走错网卡的情况。
+    """
     found = {}
+    targets = ["255.255.255.255"]
+    try:
+        for ip in socket.gethostbyname_ex(socket.gethostname())[2]:
+            t = ip.rsplit(".", 1)[0] + ".255"
+            if t not in targets:
+                targets.append(t)
+    except Exception:
+        pass
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
-    s.settimeout(0.4)
+    s.settimeout(0.5)
     try:
-        s.sendto(b"EPD?", ("255.255.255.255", 8266))
         t0 = time.time()
+        next_send = 0.0
         while time.time() - t0 < timeout:
+            if time.time() >= next_send:
+                for t in targets:
+                    try:
+                        s.sendto(b"EPD?", (t, 8266))
+                    except OSError:
+                        pass
+                next_send = time.time() + 1.0
             try:
                 data, addr = s.recvfrom(128)
                 txt = data.decode("utf-8", "ignore")
                 if txt.startswith("EPD:"):
                     _, ip, name = (txt.split(":") + ["", ""])[:3]
-                    found[ip] = name or ip
+                    if ip:
+                        found[ip] = name or ip
             except socket.timeout:
                 continue
     finally:

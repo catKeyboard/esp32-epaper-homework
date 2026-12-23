@@ -72,10 +72,11 @@ label{display:block;font-size:13px;color:#666;margin:10px 0 4px}
 </div>
 <div class="card">
   <h2>固定局域网 IP（可选）</h2>
-  <input type="text" id="sip" placeholder="IP 地址，如 192.168.1.88（留空 = DHCP 自动获取）">
+  <input type="text" id="sip" placeholder="IP 地址，如 192.168.1.88（留空三项 = 恢复自动获取）">
   <input type="text" id="gw" placeholder="默认网关，如 192.168.1.1">
   <input type="text" id="sn" placeholder="子网掩码，如 255.255.255.0">
-  <div class="hint">三项都填写才启用固定 IP；改完后请用新 IP 访问本页。</div>
+  <a class="btn gray" href="#" onclick="saveIp();return false">保存固定 IP</a>
+  <div class="hint">无需重填 WiFi 密码；改完后终端重启，请用新 IP 访问本页。</div>
 </div>
 <div class="card">
   <a class="btn gray" href="#" onclick="pull();return false">立即刷新屏幕</a>
@@ -134,10 +135,20 @@ async function scan(){
 }
 async function saveWifi(){
   if(!$('ssid').value){ toast('请填写 WiFi 名称'); return; }
+  if(!$('pass').value){ toast('请填写 WiFi 密码'); return; }
   toast('保存中，终端即将重启连接新 WiFi…');
-  await fetch('/api/setup',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({ssid:$('ssid').value,pass:$('pass').value,
-      sip:$('sip').value.trim(),gw:$('gw').value.trim(),sn:$('sn').value.trim()})});
+  const r=await fetch('/api/setup',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({ssid:$('ssid').value,pass:$('pass').value})});
+  toast(r.ok?'已保存，终端重启中':'保存失败，请重试');
+}
+async function saveIp(){
+  const b={sip:$('sip').value.trim(),gw:$('gw').value.trim(),sn:$('sn').value.trim()};
+  const r=await fetch('/api/setip',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
+  if(r.ok){
+    toast(b.sip?('固定 IP 已保存，终端重启中，请稍后用 '+b.sip+' 访问'):'已恢复自动获取 IP，终端重启中');
+  }else{
+    toast('保存失败：请检查 IP / 网关 / 掩码格式');
+  }
 }
 async function pull(){ await fetch('/api/pull',{method:'POST'}); toast('已通知取图，约 30 秒上屏'); }
 async function reboot(){ await fetch('/api/reboot',{method:'POST'}); toast('重启中…'); }
@@ -225,11 +236,15 @@ void setup(WebServer &server) {
       String j = "{\"ip\":\"" + g_ipStr + "\",\"pc\":\"" + String(g_set.pc) + "\",";
       j += "\"page\":" + String(g_set.page) + ",\"amin\":" + String(g_set.amin) + ",";
       j += "\"sip\":\"" + String(g_set.sip) + "\",\"gw\":\"" + String(g_set.gw) +
-           "\",\"sn\":\"" + String(g_set.sn) + "\"}";
+           "\",\"sn\":\"" + String(g_set.sn) + "\",";
+      // 诊断字段：运行秒数 / 空闲堆 / 信号强度
+      j += "\"up\":" + String(millis() / 1000UL) +
+           ",\"heap\":" + String(ESP.getFreeHeap()) +
+           ",\"rssi\":" + String(WiFi.RSSI()) + "}";
       g_server->send(200, "application/json", j);
     });
 
-    // 换 WiFi / 固定 IP：保存后重启生效（正常模式与配网页共用接口）
+    // 换 WiFi：只管 WiFi 凭据（IP 字段不再从这里传入）
     server.on("/api/setup", HTTP_POST, [] {
       WebServer &sv = *g_server;
       JsonDocument doc;
@@ -239,20 +254,41 @@ void setup(WebServer &server) {
       }
       String s = doc["ssid"] | "";
       String p = doc["pass"] | "";
-      String si = doc["sip"] | "";
-      String gw = doc["gw"] | "";
-      String snm = doc["sn"] | "";
       s.trim();
-      si.trim();
-      gw.trim();
-      snm.trim();
       if (!s.length()) {
         sv.send(400, "application/json", "{\"ok\":0}");
         return;
       }
       strlcpy(g_set.ssid, s.c_str(), sizeof(g_set.ssid));
       strlcpy(g_set.pass, p.c_str(), sizeof(g_set.pass));
-      if (si.length() >= 7 && gw.length() >= 7 && snm.length() >= 7) {
+      g_set.save();
+      Serial.printf("[CFG] wifi updated ssid=%s\n", g_set.ssid);
+      sv.send(200, "application/json", "{\"ok\":1}");
+      delay(500);
+      ESP.restart();
+    });
+
+    // 固定 IP：与 WiFi 凭据解耦的独立接口；三项全空 = 恢复 DHCP
+    server.on("/api/setip", HTTP_POST, [] {
+      WebServer &sv = *g_server;
+      JsonDocument doc;
+      if (deserializeJson(doc, sv.arg("plain"))) {
+        sv.send(400, "application/json", "{\"ok\":0}");
+        return;
+      }
+      String si = doc["sip"] | "";
+      String gw = doc["gw"] | "";
+      String snm = doc["sn"] | "";
+      si.trim();
+      gw.trim();
+      snm.trim();
+      if (si.length() || gw.length() || snm.length()) {
+        IPAddress ip, g, m;
+        if (!(ip.fromString(si) && g.fromString(gw) && m.fromString(snm))) {
+          Serial.printf("[CFG] bad fixed ip: %s/%s/%s\n", si.c_str(), gw.c_str(), snm.c_str());
+          sv.send(400, "application/json", "{\"ok\":0,\"err\":\"ip\"}");
+          return;
+        }
         strlcpy(g_set.sip, si.c_str(), sizeof(g_set.sip));
         strlcpy(g_set.gw, gw.c_str(), sizeof(g_set.gw));
         strlcpy(g_set.sn, snm.c_str(), sizeof(g_set.sn));
@@ -261,9 +297,9 @@ void setup(WebServer &server) {
         g_set.sip[0] = 0;
         g_set.gw[0] = 0;
         g_set.sn[0] = 0;
+        Serial.println("[CFG] fixed ip cleared (DHCP)");
       }
       g_set.save();
-      Serial.printf("[CFG] wifi updated ssid=%s\n", g_set.ssid);
       sv.send(200, "application/json", "{\"ok\":1}");
       delay(500);
       ESP.restart();
