@@ -35,7 +35,8 @@ footer button.plain{flex:1;background:#eee;color:#333;font-weight:400}
 #toast{position:fixed;top:16%;left:50%;transform:translateX(-50%);background:rgba(0,0,0,.78);color:#fff;padding:10px 20px;border-radius:9px;display:none;font-size:15px;z-index:99}
 .pv{width:100%;max-width:400px;display:block;margin:0 auto;border:1px solid #e0e0e0;border-radius:6px;background:#fff}
 .thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(90px,1fr));gap:8px;margin-top:8px}
-.thumbs .t{position:relative;border-radius:8px;overflow:hidden;background:#eee;aspect-ratio:4/3}
+.thumbs .t{position:relative;border-radius:8px;overflow:hidden;background:#eee;aspect-ratio:4/3;cursor:pointer}
+.thumbs .t.sel{outline:3px solid #c62828;outline-offset:-3px}
 .thumbs img{width:100%;height:100%;object-fit:cover;display:block}
 .thumbs .x{position:absolute;top:3px;right:3px;background:rgba(0,0,0,.55);color:#fff;border:0;border-radius:50%;width:22px;height:22px;font-size:13px}
 .hint{font-size:12px;color:#999;margin-top:6px;line-height:1.6}
@@ -185,11 +186,16 @@ function renderAlbumStyle(){
 }
 document.querySelectorAll('#styleSeg button').forEach(b=>b.onclick=()=>{D.albumStyle=b.dataset.s;renderAlbumStyle();loadPreview('album')});
 
+let albFiles=[], albSel=-1;          // 相册缩略图点击预览：albSel=当前选中的序号
 async function loadThumbs(){
   const r=await fetch('/api/album'); const j=await r.json();
-  $('thumbs').innerHTML=(j.files||[]).map(n=>`<div class="t"><img src="/thumb?name=${encodeURIComponent(n)}&t=${Date.now()}"><button class="x" onclick="delImg('${encodeURIComponent(n)}')">✕</button></div>`).join('') || '<div class="hint">还没有图片</div>';
+  albFiles=j.files||[];
+  $('thumbs').innerHTML=albFiles.map((n,i)=>`<div class="t${i===albSel?' sel':''}" onclick="pickThumb(${i})" title="点击预览"><img src="/thumb?name=${encodeURIComponent(n)}&t=${Date.now()}"><button class="x" onclick="event.stopPropagation();delImg('${encodeURIComponent(n)}')">✕</button></div>`).join('') || '<div class="hint">还没有图片</div>';
 }
-async function delImg(n){ await fetch('/api/album/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:decodeURIComponent(n)})}); loadThumbs(); }
+function pickThumb(i){                // 点缩略图 → 下方效果预览显示这张图
+  albSel=i; loadThumbs(); loadPreview('album');
+}
+async function delImg(n){ await fetch('/api/album/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:decodeURIComponent(n)})}); albSel=-1; loadThumbs(); loadPreview('album'); }
 $('files').onchange=async e=>{
   const fd=new FormData(); [...e.target.files].forEach(f=>fd.append('files',f,f.name));
   toast('上传中…');
@@ -205,10 +211,13 @@ $('amin').oninput=()=>{ $('aminSet').value=$('amin').value };
 $('aminSet').oninput=()=>{ $('amin').value=$('aminSet').value };
 function loadPreview(kind){
   const fs=fsUser||16, t=Date.now();
-  const base=`/preview.png?page=${kind}&fs=${fs}&t=${t}`;
-  if(kind==='hw')$('pvHw').src=base;
-  if(kind==='tt')$('pvTt').src=base;
-  if(kind==='album')$('pvAl').src=`/preview.png?page=album&style=${D.albumStyle||'color'}&t=${t}`;
+  if(kind==='hw')$('pvHw').src=`/preview.png?page=hw&fs=${fs}&t=${t}`;
+  if(kind==='tt')$('pvTt').src=`/preview.png?page=tt&fs=${fs}&t=${t}`;
+  if(kind==='album'){
+    let u=`/preview.png?page=album&style=${D.albumStyle||'color'}&t=${t}`;
+    if(albSel>=0 && albSel<albFiles.length) u+=`&index=${albSel}`;   // 点选的缩略图
+    $('pvAl').src=u;
+  }
 }
 async function refreshPreview(kind){
   toast('生成预览…');
