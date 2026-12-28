@@ -297,9 +297,56 @@ static bool gwProbe() {
 
 static uint32_t lastNetProbeMs = 0;
 static int s_gwFails = 0;
+static uint32_t s_downSinceMs = 0;   // WiFi 掉线开始时刻，0=在线
+static bool s_retriedReconnect = false;
+
+// 重连成功后的公共收尾：关闭省电 + 重建 UDP 绑定
+// （ESP32 重连后原 UDP 端口绑定可能失效，不重绑会导致广播发现从此失联）
+static void afterReconnected() {
+  WiFi.setSleep(false);
+  g_udp.begin(8266);
+  Serial.printf("[NET] UDP rebind, ip=%s\n", g_ipStr.c_str());
+}
 
 static void netWatchdog() {
-  if (provisionMode || WiFi.status() != WL_CONNECTED) return;
+  if (provisionMode) return;
+
+  // ---- 掉线自愈 ----
+  // 不能只依赖库的 autoReconnect：路由器重启、长时间弱信号等场景下它常静默放弃，
+  // 表现为设备永久从局域网消失、只能断电恢复
+  if (WiFi.status() != WL_CONNECTED) {
+    if (s_downSinceMs == 0) {
+      s_downSinceMs = millis();
+      s_retriedReconnect = false;
+      Serial.println("[NET] WiFi 掉线，先等库自动重连");
+      return;
+    }
+    bool down30s = (int32_t)(millis() - s_downSinceMs) >= 30000;
+    if (!down30s) return;              // 掉线 30 秒内让 autoReconnect 先试
+    if (!s_retriedReconnect) {
+      s_retriedReconnect = true;
+      Serial.println("[NET] 库重连无效，主动重连 WiFi 自愈");
+      WiFi.disconnect(true, true);
+      delay(500);
+      if (connectSTA()) {
+        s_downSinceMs = 0;
+        afterReconnected();
+      }
+      return;
+    }
+    // 主动重连后仍不上线 → 掉线满约 5 分钟整机重启兜底
+    if ((int32_t)(millis() - s_downSinceMs) >= 330000UL) {
+      Serial.println("[NET] 掉线超时无法恢复，重启设备自愈");
+      delay(100);
+      ESP.restart();
+    }
+    return;
+  }
+  if (s_downSinceMs) {
+    s_downSinceMs = 0;
+    Serial.println("[NET] WiFi 恢复在线");
+  }
+
   if (millis() - lastNetProbeMs < 300000UL) return;   // 每 5 分钟探测一次
   lastNetProbeMs = millis();
   if (gwProbe()) {
@@ -313,12 +360,7 @@ static void netWatchdog() {
     Serial.println("[NET] 重连 WiFi 自愈");
     WiFi.disconnect(true, true);
     delay(500);
-    connectSTA();
-    WiFi.setSleep(false);
-    if (WiFi.status() == WL_CONNECTED) {
-      g_udp.begin(8266);   // 重连后重建 UDP 绑定，否则广播发现会从此失联
-      Serial.printf("[NET] UDP rebind, ip=%s\n", g_ipStr.c_str());
-    }
+    if (connectSTA()) afterReconnected();
   } else if (s_gwFails >= 4) {       // 重连后仍不通 → 重启设备（最坏约 15 分钟内恢复）
     Serial.println("[NET] 重连无效，重启设备自愈");
     delay(100);
